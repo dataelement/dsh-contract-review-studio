@@ -1,3 +1,4 @@
+import { requestRejection } from './request-auth.js';
 import {createHash,createHmac,timingSafeEqual,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
@@ -33,8 +34,8 @@ export function registerWps(ctx){
  const reply=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(data))};
  const body=async req=>{let n=0;const chunks=[];for await(const c of req){n+=c.length;if(n>MAX)throw Error('文件超过30MB');chunks.push(c)}return Buffer.concat(chunks)};
  const staged=new Map();
- for(const endpoint of ['status','session'])ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/api/contract-review-studio/wps/'+endpoint,async handler(req,res){try{
- const reject=ctx.connection.requestRejection(req);if(reject!==undefined)return reply(res,reject,{error:'请在DSH内打开'});
+ for(const endpoint of ['status','session'])ctx.effect(()=>ctx.webServer.register({kind:'exact',auth: 'required',path:'/api/contract-review-studio/wps/'+endpoint,async handler(req,res,peer){try{
+ const reject=requestRejection(ctx.connection,req,peer);if(reject!==undefined)return reply(res,reject,{error:'请在DSH内打开'});
  const path=new URL(req.url,'http://local').pathname;
  if(path.endsWith('/status')&&req.method==='GET')return reply(res,200,{ready:cfg.ready,missing:cfg.missing});
  if(!cfg.ready)return reply(res,409,{error:'WPS尚未配置',missing:cfg.missing});

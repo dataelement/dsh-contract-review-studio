@@ -1,3 +1,4 @@
+import { requestRejection } from './request-auth.js';
 import {randomBytes, createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -98,8 +99,8 @@ export function registerOfficeConnection(ctx, registerLocal, legacyService = '')
     for await (const chunk of req) { size += chunk.length; if (size > max) throw Error('请求超过大小限制'); chunks.push(chunk); }
     return Buffer.concat(chunks).toString('utf8');
   }
-  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: API + 'onlyoffice/connection', async handler(req, res) {
-    const rejection = ctx.connection.requestRejection(req);
+  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: API + 'onlyoffice/connection', auth: 'required', async handler(req, res, peer) {
+    const rejection = requestRejection(ctx.connection, req, peer);
     if (rejection !== undefined) return json(res, rejection, {error: '请在 DSH 工作台中配置'});
     try {
       if (req.method === 'GET') {
@@ -163,15 +164,15 @@ export function registerOfficeConnection(ctx, registerLocal, legacyService = '')
       continue;
     }
     if (route.path.startsWith(API + 'onlyoffice/')) {
-      ctx.effect(() => ctx.webServer.register({...route, async handler(req, res) {
-        const rejection = ctx.connection.requestRejection(req);
+      ctx.effect(() => ctx.webServer.register({...route, auth: 'required', async handler(req, res, peer) {
+        const rejection = requestRejection(ctx.connection, req, peer);
         if (rejection !== undefined) return json(res, rejection, {error: '请在 DSH 中打开'});
         const endpoint = route.path.split('/').at(-1);
         const method = endpoint === 'status' ? 'GET' : 'POST';
         if (req.method !== method) { res.setHeader('Allow', method); return json(res, 405, {error: '方法不支持'}); }
         try {
           const config = await readConfig();
-          if (!config.url) return route.handler(req, res);
+          if (!config.url) return route.handler(req, res, peer);
           let body;
           if (req.method === 'POST') { body = await requestBody(req); if (endpoint === 'session') body = JSON.stringify(await migrate(JSON.parse(body))); }
           const response = await remote(config, req.url, req.method, body, endpoint === 'status' ? 12000 : 90000);
